@@ -27,7 +27,7 @@
           <button class="scroll-tab"        data-mode="voice">🎙 Voice</button>
         </div>
         <!-- Q&A mode: record button -->
-        <button id="btn-record" title="Start/stop recording (Ctrl+Alt+R)">🎤 Record</button>
+        <button id="btn-record" title="Gravar pergunta (Ctrl+Alt+R)">🎤 Gravar</button>
       </div>
 
       <!-- Right: action buttons (fixed, never pushed off screen) -->
@@ -50,7 +50,8 @@
           <p>or right-click a <code>.txt</code> file → <em>Open with onAIr</em></p>
           <p class="hint">Scroll: <kbd>Ctrl+Alt+PgUp</kbd> ↑ &nbsp;·&nbsp; <kbd>Ctrl+Alt+PgDn</kbd> ↓</p>
           <p class="hint">Auto-scroll: click <strong>⏸ Manual</strong> button to cycle modes</p>
-          <p class="hint">Record Q&amp;A: <kbd>Ctrl+Alt+R</kbd> &nbsp;·&nbsp; Switch view: <kbd>Ctrl+Alt+M</kbd></p>
+          <p class="hint">Gravar pergunta: <kbd>Ctrl+Alt+R</kbd> &nbsp;·&nbsp; Alternar modo: <kbd>Ctrl+Alt+M</kbd></p>
+          <p class="hint">Cancelar resposta: <kbd>Ctrl+Alt+X</kbd> &nbsp;·&nbsp; Repetir pergunta: <kbd>Ctrl+Alt+Y</kbd></p>
         </div>
       </div>
 
@@ -58,10 +59,12 @@
       <div id="qa-panel">
         <div id="qa-status-msg"></div>
         <div id="qa-body">
-          <div class="qa-section-label">Client asked:</div>
-          <div id="qa-question"></div>
-          <div class="qa-section-label" id="qa-answer-label">Suggested answer:</div>
+          <div id="qa-state"></div>
+          <div class="qa-section-label">Pergunta <span class="qa-hint">(clique para corrigir · Enter reenvia)</span></div>
+          <div id="qa-question" spellcheck="false"></div>
+          <div class="qa-section-label" id="qa-answer-label">Resposta sugerida</div>
           <div id="qa-answer"></div>
+          <div id="qa-metrics"></div>
         </div>
       </div>
 
@@ -79,9 +82,10 @@
         <span id="rec-dot">●</span>
         <span id="rec-label">REC</span>
       </div>
+      <div id="ai-cache-state" title="Cache do contexto no Claude"></div>
       <div id="mode-tabs">
         <button class="mode-tab active" data-mode="script"  title="Script mode">Script</button>
-        <button class="mode-tab"        data-mode="qa"      title="Q&amp;A mode (Ctrl+Alt+M)">Q&amp;A</button>
+        <button class="mode-tab"        data-mode="qa"      title="Perguntas (Ctrl+Alt+M)">Perguntas</button>
         <button class="mode-tab"        data-mode="browser" title="Browser mode">🌐 Browser</button>
       </div>
     </div>

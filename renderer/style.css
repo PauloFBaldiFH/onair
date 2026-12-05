@@ -393,6 +393,37 @@ kbd, code {
   line-height: 1.65;
   white-space: pre-wrap;
 }
+#qa-answer::first-line { font-weight: 600; }
+
+#qa-question { outline: none; border-radius: 4px; }
+#qa-question:focus { background: rgba(255,255,255,0.06); }
+.qa-hint { text-transform: none; letter-spacing: 0; font-weight: 400; opacity: 0.7; }
+
+#qa-state {
+  font-size: 11px;
+  color: rgba(255,255,255,0.55);
+  min-height: 14px;
+  margin-bottom: 8px;
+}
+#qa-state.warn { color: #ffa94d; }
+#qa-state.err  { color: #ff6b6b; }
+
+#qa-metrics {
+  margin-top: 14px;
+  font-size: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: rgba(255,255,255,0.35);
+}
+
+#ai-cache-state {
+  font-size: 10px;
+  color: rgba(255,255,255,0.35);
+  margin-right: auto;
+  margin-left: 10px;
+}
+#ai-cache-state.warm    { color: #69db7c; }
+#ai-cache-state.warming { color: #ffd43b; }
+#ai-cache-state.cold    { color: #ff8787; }
 
 /* ── Mode bar ────────────────────────────────────────────────────────────────── */
 #mode-bar {

@@ -20,7 +20,8 @@
   "scripts": {
     "start": "cmd /C \"set ELECTRON_RUN_AS_NODE=&& electron .\"",
     "build": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win\"",
-    "build:portable": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable\""
+    "build:portable": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable\"",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^28.3.3",
@@ -57,12 +58,17 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "rafasouza_microsoft",
-      "repo": "onair",
-      "private": true
-    }
+      "owner": "PauloFBaldiFH",
+      "repo": "onair"
+    },
+    "files": [
+      "**/*",
+      "!test/**",
+      "!dist/**"
+    ]
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "electron-updater": "^6.8.3"
   }
 }

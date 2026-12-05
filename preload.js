@@ -24,4 +24,12 @@ contextBridge.exposeInMainWorld('tp', {
   toggleProtect:     ()        => ipcRenderer.invoke('toggle-protect'),
   transcribeAudio:   (buf)     => ipcRenderer.invoke('transcribe-audio', buf),
   getAIResponse:     (q)       => ipcRenderer.invoke('get-ai-response', q),
+  askAI:             (req)     => ipcRenderer.invoke('ai-ask', req),
+  cancelAI:          ()        => ipcRenderer.invoke('ai-cancel'),
+  prewarmAI:         ()        => ipcRenderer.invoke('ai-prewarm'),
+  onAIDelta:         (cb) => ipcRenderer.on('ai-delta',        (_, d) => cb(d)),
+  onAIFirstToken:    (cb) => ipcRenderer.on('ai-first-token',  (_, d) => cb(d)),
+  onAISlow:          (cb) => ipcRenderer.on('ai-slow',         (_, d) => cb(d)),
+  onAICacheState:    (cb) => ipcRenderer.on('ai-cache-state',  (_, d) => cb(d)),
+  onRepeatQuestion:  (cb) => ipcRenderer.on('repeat-question', ()     => cb()),
 });

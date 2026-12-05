@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, globalShortcut, ipcMain, dialog, Tray, Menu } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, Tray, Menu, safeStorage } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path  = require('path');
 const fs    = require('fs');
@@ -22,92 +22,19 @@ let protectedCtrl  = false;  // Controller window not protected by default (visi
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const DEFAULT_CONFIG = {
-  provider: 'azure', // 'azure' | 'openai' | 'groq' | 'anthropic' | 'gemini' | 'mistral'
-  transcriptionProvider: 'openai', // used when main provider lacks Whisper
-  azure: {
-    endpoint:          '',
-    key:               '',
-    whisperDeployment: '',
-    chatDeployment:    '',
-  },
-  openai: {
-    key:          '',
-    whisperModel: 'whisper-1',
-    chatModel:    'gpt-4o',
-  },
-  groq: {
-    key:          '',
-    whisperModel: 'whisper-large-v3',
-    chatModel:    'llama-3.3-70b-versatile',
-  },
-  anthropic: {
-    key:       '',
-    chatModel: 'claude-3-5-haiku-20241022',
-  },
-  gemini: {
-    key:       '',
-    chatModel: 'gemini-2.0-flash',
-  },
-  mistral: {
-    key:       '',
-    chatModel: 'mistral-small-latest',
-  },
-  appearance: {
-    opacity:    75,
-    fontSize:   22,
-    fontColor:  '#f0f0f0',
-    scrollStep: 120,
-    scrollSpeed: 50,
-    voiceRmsThreshold: 15,
-  },
-  audioDeviceId: '',
-  audioOutputDeviceId: '',
-  audioRecordingSource: 'microphone',  // 'microphone' | 'system' | 'both'
-  systemPrompt: 'You are a helpful assistant supporting a sales or technical presentation. The presenter received a question from a client and needs a concise answer they can read aloud. Respond in the same language as the question. Keep your answer clear and under 4 sentences.',
-  presentationContext: '',
-  quickLinks: [
-    { label: '🔍 Google',        url: 'https://www.google.com' },
-    { label: '🔎 Bing',          url: 'https://www.bing.com' },
-    { label: '📊 Google Slides', url: 'https://slides.google.com' },
-    { label: '☁️ OneDrive',      url: 'https://onedrive.live.com' },
-    { label: '📖 Wikipedia',     url: 'https://www.wikipedia.org' },
-  ],
-};
+const { DEFAULT_CONFIG, normalizeConfig, mergeIncoming, encryptSecrets, decryptSecrets } = require('./lib/config');
+const claude = require('./lib/claude');
 
-let config     = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+let config     = normalizeConfig(null);
 let configPath = null;
 
 function loadConfig() {
   configPath = path.join(app.getPath('userData'), 'config.json');
   try {
     const raw  = fs.readFileSync(configPath, 'utf-8');
-    const disk = JSON.parse(raw);
-    // Migrate old azure.openai structure → flat azure
-    const legacyOAI = disk.azure?.openai;
-    const diskAzure = (disk.azure && disk.azure.endpoint !== undefined) ? disk.azure
-      : { endpoint: legacyOAI?.endpoint || '', key: legacyOAI?.key || '',
-          whisperDeployment: legacyOAI?.whisperDeployment || '',
-          chatDeployment: legacyOAI?.deployment || '' };
-    config = {
-      provider:              disk.provider      || DEFAULT_CONFIG.provider,
-      transcriptionProvider: disk.transcriptionProvider || DEFAULT_CONFIG.transcriptionProvider,
-      azure:         { ...DEFAULT_CONFIG.azure,      ...diskAzure },
-      openai:        { ...DEFAULT_CONFIG.openai,     ...(disk.openai     || {}) },
-      groq:          { ...DEFAULT_CONFIG.groq,       ...(disk.groq       || {}) },
-      anthropic:     { ...DEFAULT_CONFIG.anthropic,  ...(disk.anthropic  || {}) },
-      gemini:        { ...DEFAULT_CONFIG.gemini,     ...(disk.gemini     || {}) },
-      mistral:       { ...DEFAULT_CONFIG.mistral,    ...(disk.mistral    || {}) },
-      appearance:    { ...DEFAULT_CONFIG.appearance, ...(disk.appearance || {}) },
-      audioDeviceId:        disk.audioDeviceId        || '',
-      audioOutputDeviceId:  disk.audioOutputDeviceId  || '',
-      audioRecordingSource: disk.audioRecordingSource || 'microphone',
-      systemPrompt:        disk.systemPrompt        ?? DEFAULT_CONFIG.systemPrompt,
-      presentationContext: disk.presentationContext || '',
-      quickLinks:          Array.isArray(disk.quickLinks) ? disk.quickLinks : DEFAULT_CONFIG.quickLinks,
-    };
+    config = decryptSecrets(normalizeConfig(JSON.parse(raw)), safeStorage);
   } catch {
-    config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+    config = normalizeConfig(null);
   }
 }
 
@@ -115,7 +42,8 @@ function saveConfig() {
   if (!configPath) return;
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    // API keys are encrypted with Windows DPAPI (Electron safeStorage) when available
+    fs.writeFileSync(configPath, JSON.stringify(encryptSecrets(config, safeStorage), null, 2), 'utf-8');
   } catch (e) {
     console.error('Could not save config:', e.message);
   }
@@ -349,6 +277,14 @@ function registerHotkeys() {
     { keys: ['CommandOrControl+Alt+M'],
       label: 'mode-switch',
       handler: () => win?.webContents.send('switch-mode') },
+
+    { keys: ['CommandOrControl+Alt+X'],
+      label: 'cancel-answer',
+      handler: () => cancelAnswer() },
+
+    { keys: ['CommandOrControl+Alt+Y'],
+      label: 'repeat-question',
+      handler: () => win?.webContents.send('repeat-question') },
   ];
 
   const registered = [];
@@ -368,8 +304,12 @@ function registerHotkeys() {
     if (!ok) failed.push(entry.label);
   }
 
-  const logPath = path.join(__dirname, 'hotkey-log.txt');
-  fs.writeFileSync(logPath, logLines.join('\n') + '\n');
+  // userData, not __dirname: inside the installed app __dirname is the read-only app.asar
+  try {
+    fs.writeFileSync(path.join(app.getPath('userData'), 'hotkey-log.txt'), logLines.join('\n') + '\n');
+  } catch (e) {
+    console.warn('Could not write hotkey log:', e.message);
+  }
 
   win?.webContents.on('did-finish-load', () => {
     win?.webContents.send('hotkey-status', { registered, failed });
@@ -461,11 +401,7 @@ function transcribeWithWhisper(audioBuffer) {
 
 function getAIResponse(question) {
   const p = config.provider || 'azure';
-  const systemPrompt = config.systemPrompt ||
-    'You are a helpful assistant supporting a sales or technical presentation. The presenter received a question from a client and needs a concise answer they can read aloud. Respond in the same language as the question. Keep your answer clear and under 4 sentences.';
-
-  const contextSuffix = config.presentationContext?.trim()
-    ? `\n\nPresentation context:\n${config.presentationContext.trim()}` : '';
+  const systemPrompt = config.systemPrompt || DEFAULT_CONFIG.systemPrompt;
 
   // OpenAI-compatible messages array (used by azure / openai / groq / gemini / mistral)
   const messages = [{ role: 'system', content: systemPrompt }];
@@ -474,44 +410,7 @@ function getAIResponse(question) {
   }
   messages.push({ role: 'user', content: question });
 
-  // ── Anthropic — different API format ────────────────────────────────────────
-  if (p === 'anthropic') {
-    const { key, chatModel } = config.anthropic || {};
-    if (!key) return Promise.resolve({ ok: false, error: 'Anthropic: API key is required.' });
-    const bodyStr = JSON.stringify({
-      model:      chatModel || 'claude-3-5-haiku-20241022',
-      max_tokens: 400,
-      system:     systemPrompt + contextSuffix,
-      messages:   [{ role: 'user', content: question }],
-    });
-    return new Promise((resolve) => {
-      const headers = {
-        'Content-Type':      'application/json',
-        'Content-Length':    Buffer.byteLength(bodyStr),
-        'x-api-key':         key,
-        'anthropic-version': '2023-06-01',
-      };
-      const req = https.request(
-        { hostname: 'api.anthropic.com', path: '/v1/messages', method: 'POST', headers },
-        (res) => {
-          let data = '';
-          res.on('data', c => data += c);
-          res.on('end', () => {
-            try {
-              const json = JSON.parse(data);
-              const text = json.content?.[0]?.text?.trim();
-              if (text) resolve({ ok: true, text });
-              else resolve({ ok: false, error: json.error?.message || `HTTP ${res.statusCode}: no content` });
-            } catch (e) { resolve({ ok: false, error: 'Parse error: ' + e.message }); }
-          });
-        }
-      );
-      req.on('error', e => resolve({ ok: false, error: 'Network: ' + e.message }));
-      req.setTimeout(30000, () => { req.destroy(); resolve({ ok: false, error: 'Timeout (30s)' }); });
-      req.write(bodyStr);
-      req.end();
-    });
-  }
+  // Anthropic is handled by askAnthropic() (streaming + prompt caching).
 
   // ── All other providers: OpenAI-compatible /chat/completions ─────────────────
   let hostname, reqPath, authHeader, bodyObj;
@@ -523,21 +422,21 @@ function getAIResponse(question) {
       const url = new URL(`${endpoint.replace(/\/$/, '')}/openai/deployments/${encodeURIComponent(chatDeployment)}/chat/completions?api-version=2024-05-01-preview`);
       hostname = url.hostname; reqPath = url.pathname + url.search;
       authHeader = null;
-      bodyObj = { messages, max_tokens: 400, temperature: 0.7 };
+      bodyObj = { messages, max_tokens: 1024, temperature: 0.7 };
     } else if (p === 'gemini') {
       const { key, chatModel } = config.gemini || {};
       if (!key) return Promise.resolve({ ok: false, error: 'Gemini: API key is required.' });
       hostname   = 'generativelanguage.googleapis.com';
       reqPath    = '/v1beta/openai/chat/completions';
       authHeader = `Bearer ${key}`;
-      bodyObj    = { model: chatModel || 'gemini-2.0-flash', messages, max_tokens: 400, temperature: 0.7 };
+      bodyObj    = { model: chatModel || 'gemini-2.0-flash', messages, max_tokens: 1024, temperature: 0.7 };
     } else if (p === 'mistral') {
       const { key, chatModel } = config.mistral || {};
       if (!key) return Promise.resolve({ ok: false, error: 'Mistral: API key is required.' });
       hostname   = 'api.mistral.ai';
       reqPath    = '/v1/chat/completions';
       authHeader = `Bearer ${key}`;
-      bodyObj    = { model: chatModel || 'mistral-small-latest', messages, max_tokens: 400, temperature: 0.7 };
+      bodyObj    = { model: chatModel || 'mistral-small-latest', messages, max_tokens: 1024, temperature: 0.7 };
     } else {
       // openai or groq
       const cfg = p === 'groq' ? config.groq : config.openai;
@@ -545,7 +444,7 @@ function getAIResponse(question) {
       hostname   = p === 'groq' ? 'api.groq.com' : 'api.openai.com';
       reqPath    = '/openai/v1/chat/completions';
       authHeader = `Bearer ${cfg.key}`;
-      bodyObj = { model: cfg.chatModel, messages, max_tokens: 400, temperature: 0.7 };
+      bodyObj = { model: cfg.chatModel, messages, max_tokens: 1024, temperature: 0.7 };
     }
   } catch (e) {
     return Promise.resolve({ ok: false, error: 'Config error: ' + e.message });
@@ -576,11 +475,122 @@ function getAIResponse(question) {
   });
 }
 
+// ── Anthropic Claude: streaming, prompt caching, pre-warm, metrics ───────────
+
+const qaSession = {
+  history: [],          // [{ question, answer }] for follow-up questions
+  abort: null,          // AbortController of the answer in progress
+  lastWarm: null,       // { key, at } of the last cache write/read
+};
+
+function anthropicConfigOk() {
+  return config.provider === 'anthropic' && !!config.anthropic?.key && !!claude.resolveModel(config.anthropic);
+}
+
+function historyForRequest() {
+  const n = Math.max(0, Math.min(10, parseInt(config.anthropic?.historyTurns, 10) || 0));
+  return n ? qaSession.history.slice(-n) : [];
+}
+
+// Key that changes whenever the cached prefix would change.
+function cachePrefixKey() {
+  const ac = config.anthropic || {};
+  return JSON.stringify([claude.resolveModel(ac), ac.effort, ac.thinking, ac.cacheTtl,
+    config.systemPrompt, config.presentationContext]);
+}
+
+function markCacheWarm() { qaSession.lastWarm = { key: cachePrefixKey(), at: Date.now() }; }
+
+function cacheProbablyWarm() {
+  const w = qaSession.lastWarm;
+  if (!w || w.key !== cachePrefixKey()) return false;
+  const ttlMs = config.anthropic?.cacheTtl === '5m' ? 5 * 60_000 : 60 * 60_000;
+  return Date.now() - w.at < ttlMs - 60_000; // 1 min safety margin
+}
+
+function sendOverlay(channel, payload) { win?.webContents.send(channel, payload); }
+
+let prewarmInFlight = null;
+async function prewarmAnthropic({ force = false } = {}) {
+  if (!anthropicConfigOk() || config.anthropic.prewarm === 'off') return { ok: false, skipped: true };
+  if (!force && cacheProbablyWarm()) return { ok: true, skipped: true };
+  if (prewarmInFlight) return prewarmInFlight;
+  prewarmInFlight = doPrewarm().finally(() => { prewarmInFlight = null; });
+  return prewarmInFlight;
+}
+
+async function doPrewarm() {
+  const ac = config.anthropic;
+  const params = claude.buildParams({ anthropic: ac, systemPrompt: config.systemPrompt,
+    context: config.presentationContext, question: '', warmup: true });
+  sendOverlay('ai-cache-state', { state: 'warming' });
+  const r = await claude.prewarm({ client: claude.makeClient(ac), params });
+  if (r.ok) markCacheWarm();
+  sendOverlay('ai-cache-state', { state: r.ok ? 'warm' : 'cold', error: r.error, cost: r.cost, usage: r.usage });
+  if (r.ok) appendMetrics({ kind: 'prewarm', model: params.model, usage: r.usage, cost: r.cost });
+  return r;
+}
+
+async function askAnthropic({ id, question }) {
+  const ac = config.anthropic;
+  cancelAnswer(); // never two answers at once
+  if (prewarmInFlight) await prewarmInFlight.catch(() => {}); // read the cache instead of writing it twice
+  const ctrl = new AbortController();
+  qaSession.abort = ctrl;
+  const params = claude.buildParams({ anthropic: ac, systemPrompt: config.systemPrompt,
+    context: config.presentationContext, question, history: historyForRequest() });
+  const r = await claude.streamAnswer({
+    client: claude.makeClient(ac), ac, params, signal: ctrl.signal,
+    onText:       (text) => sendOverlay('ai-delta', { id, text }),
+    onFirstToken: ()     => sendOverlay('ai-first-token', { id }),
+    onSlow:       ()     => sendOverlay('ai-slow', { id }),
+  });
+  if (qaSession.abort === ctrl) qaSession.abort = null;
+  if (r.ok) {
+    markCacheWarm();
+    qaSession.history.push({ question, answer: r.text });
+    if (qaSession.history.length > 20) qaSession.history.shift();
+  }
+  const out = {
+    ok: r.ok, id, text: r.ok ? r.text : r.partialText, error: r.error, cancelled: r.cancelled,
+    stopReason: r.stopReason, model: params.model, usage: r.usage, cost: r.cost, cacheRatio: r.cacheRatio,
+    timing: r.timing ? {
+      ttftMs:  r.timing.firstToken != null ? r.timing.firstToken - r.timing.requestStart : null,
+      totalMs: r.timing.done - r.timing.requestStart,
+    } : null,
+  };
+  return out;
+}
+
+function cancelAnswer() {
+  if (qaSession.abort) { qaSession.abort.abort(); qaSession.abort = null; return true; }
+  return false;
+}
+
+// One CSV line per question / pre-warm, for comparing settings across rehearsals.
+const METRICS_HEADER = 'timestamp,kind,provider,model,stt_ms,ttft_ms,llm_total_ms,end_to_first_token_ms,input_tokens,cache_read_tokens,cache_write_tokens,output_tokens,cost_usd,stop_reason,ok\n';
+function appendMetrics(m) {
+  try {
+    const file = path.join(app.getPath('userData'), 'metrics.csv');
+    if (!fs.existsSync(file)) fs.writeFileSync(file, METRICS_HEADER);
+    const u = m.usage || {};
+    const row = [new Date().toISOString(), m.kind, m.provider || config.provider, m.model || '',
+      m.sttMs ?? '', m.ttftMs ?? '', m.totalMs ?? '', m.endToFirstTokenMs ?? '',
+      u.input_tokens ?? '', u.cache_read_input_tokens ?? '', u.cache_creation_input_tokens ?? '', u.output_tokens ?? '',
+      m.cost ?? '', m.stopReason || '', m.ok === false ? 0 : 1];
+    fs.appendFileSync(file, row.map(v => String(v).replace(/[,\n]/g, ' ')).join(',') + '\n');
+  } catch (e) {
+    console.warn('Could not write metrics:', e.message);
+  }
+}
+
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 
 function setupAutoUpdater() {
   // Silent in dev mode (running from source, not installed)
   if (!app.isPackaged) return;
+  // The fork must never pull the upstream build over itself
+  if (!config.updates?.enabled) return;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -625,6 +635,10 @@ function setupAutoUpdater() {
 }
 
 function checkForUpdates(silent = false) {
+  if (!config.updates?.enabled) {
+    if (!silent) dialog.showMessageBox({ type: 'info', title: 'Atualizações', message: 'A atualização automática está desativada nesta versão do onAIr (fork).' });
+    return;
+  }
   if (!app.isPackaged) {
     if (!silent) dialog.showMessageBox({ type: 'info', title: 'Dev Mode', message: 'Auto-update not available in development mode.\n\nRun the installed app to check for updates.' });
     return;
@@ -658,7 +672,7 @@ app.whenReady().then(() => {
   setTimeout(() => checkForUpdates(true), 10_000);
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { cancelAnswer(); globalShortcut.unregisterAll(); });
 // No-op: let win.on('close') handle quit so closing settings alone doesn't exit
 app.on('window-all-closed', () => {});
 
@@ -674,6 +688,32 @@ ipcMain.handle('transcribe-audio', async (_, audioData) => {
 
 // AI response: renderer sends recognised text, main calls OpenAI GPT
 ipcMain.handle('get-ai-response', async (_, question) => getAIResponse(question));
+
+// Streaming answer: Anthropic streams deltas over 'ai-delta'; other providers
+// answer in one piece through the original non-streaming path.
+ipcMain.handle('ai-ask', async (_, { id, question, sttMs, endToRequestMs }) => {
+  let r;
+  if (config.provider === 'anthropic') {
+    if (!anthropicConfigOk()) return { ok: false, id, error: 'Configure a chave e o modelo do Claude no Controller (aba AI).' };
+    r = await askAnthropic({ id, question });
+  } else {
+    const t0 = performance.now();
+    const plain = await getAIResponse(question);
+    const totalMs = performance.now() - t0;
+    if (plain.ok) sendOverlay('ai-delta', { id, text: plain.text });
+    r = { ok: plain.ok, id, text: plain.text, error: plain.error, model: config.provider,
+          timing: { ttftMs: totalMs, totalMs } };
+  }
+  const endToFirstTokenMs = (endToRequestMs != null && r.timing?.ttftMs != null) ? endToRequestMs + r.timing.ttftMs : null;
+  r.endToFirstTokenMs = endToFirstTokenMs;
+  appendMetrics({ kind: 'question', model: r.model, usage: r.usage, cost: r.cost, stopReason: r.stopReason,
+    ok: r.ok, sttMs, ttftMs: r.timing?.ttftMs, totalMs: r.timing?.totalMs, endToFirstTokenMs });
+  return r;
+});
+
+ipcMain.handle('ai-cancel',  () => cancelAnswer());
+ipcMain.handle('ai-prewarm', () => prewarmAnthropic());
+ipcMain.handle('ai-clear-history', () => { qaSession.history = []; return true; });
 
 ipcMain.handle('toggle-protect', () => {
   protected_ = !protected_;
@@ -722,10 +762,12 @@ ipcMain.handle('check-for-updates', () => checkForUpdates(false));
 
 ipcMain.handle('get-app-version', () => app.getVersion());
 
-ipcMain.handle('get-config',  () => ({ ...config, __protected: protected_, __controllerProtected: protectedCtrl }));
+ipcMain.handle('get-config',  () => ({ ...config, __protected: protected_, __controllerProtected: protectedCtrl,
+  __defaultSystemPrompt: DEFAULT_CONFIG.systemPrompt }));
 
 ipcMain.handle('save-config', (_, newConfig) => {
-  config = newConfig;
+  // Merge instead of replace: fields the Controller does not send are kept
+  config = mergeIncoming(config, newConfig);
   saveConfig();
   win?.webContents.send('apply-config', {
     ...config.appearance,
@@ -737,5 +779,19 @@ ipcMain.handle('save-config', (_, newConfig) => {
 });
 
 ipcMain.handle('test-connection', async (_, { provider, cfg }) => {
+  if (provider === 'anthropic') {
+    if (!cfg.key) return { ok: false, error: 'Informe a chave da API.' };
+    try {
+      const ids = await claude.listModels(claude.makeClient(cfg, { maxRetries: 0, timeout: 10_000 }));
+      const model = claude.resolveModel(cfg);
+      const found = ids.includes(model);
+      return { ok: true, models: ids, modelFound: found,
+               note: found ? `Modelo ${model} disponível` : `Conectado, mas ${model} não aparece na lista da sua conta` };
+    } catch (e) {
+      return { ok: false, error: claude.describeError(e) };
+    }
+  }
   return await testProviderConnection(provider, cfg);
 });
+
+ipcMain.handle('get-claude-models', () => claude.MODEL_OPTIONS);

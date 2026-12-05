@@ -166,29 +166,29 @@
     <section id="tab-ai" class="tab-panel">
 
       <!-- Q&A Response FIRST -->
-      <div class="section-header">Q&amp;A Response</div>
-      <p class="section-hint">Customise how the AI answers client questions during your presentation.</p>
+      <div class="section-header">Respostas no modo Perguntas</div>
+      <p class="section-hint">Como a IA responde às perguntas da banca durante ensaios e sessões autorizadas.</p>
 
       <div class="field">
         <label for="system-prompt">
-          System prompt
-          <button class="btn-reset-prompt" id="btn-reset-prompt" title="Restore default prompt">↩ Reset</button>
+          Instruções de sistema
+          <button class="btn-reset-prompt" id="btn-reset-prompt" title="Restaurar instruções padrão">↩ Padrão</button>
         </label>
-        <textarea id="system-prompt" rows="5" placeholder="Instructions for the AI…" spellcheck="false"></textarea>
-        <p class="hint-tiny">Controls the AI's behaviour and answer style.</p>
+        <textarea id="system-prompt" rows="5" placeholder="Instruções para a IA…" spellcheck="false"></textarea>
+        <p class="hint-tiny">Controlam o comportamento e o estilo das respostas.</p>
       </div>
 
       <div class="field">
-        <label for="presentation-context">Presentation context <span class="ex">optional</span></label>
-        <textarea id="presentation-context" rows="3" placeholder="Brief description of your presentation: product, audience, objectives…" spellcheck="false"></textarea>
-        <p class="hint-tiny">Injected before the client's question so the AI gives more relevant answers.</p>
+        <label for="presentation-context">Contexto documental <span class="ex">texto do TCC, roteiro, resultados</span></label>
+        <textarea id="presentation-context" rows="8" placeholder="Cole aqui o texto do TCC e o material de apoio. A IA responde somente com base nele." spellcheck="false"></textarea>
+        <p class="hint-tiny"><span id="context-count"></span><br>Com o Claude, este texto fica em cache: as perguntas seguintes pagam cerca de 5% do preço de entrada por ele.</p>
       </div>
 
       <!-- AI Provider -->
-      <div class="section-header" style="margin-top:18px">AI Provider</div>
+      <div class="section-header" style="margin-top:18px">Provedor de IA</div>
 
       <div class="field">
-        <label>Chat provider</label>
+        <label>Provedor de respostas</label>
         <div class="provider-select-row">
           <select id="ai-provider">
             <option value="azure">Azure OpenAI</option>
@@ -199,12 +199,12 @@
             <option value="mistral">Mistral</option>
           </select>
           <span class="provider-badge" id="badge-chat"></span>
-          <button class="btn-configure" id="btn-configure-chat">⚙ Configure</button>
+          <button class="btn-configure" id="btn-configure-chat">⚙ Configurar</button>
         </div>
       </div>
 
       <div class="field">
-        <label>Transcription (Whisper) provider</label>
+        <label>Provedor de transcrição (Whisper)</label>
         <div class="provider-select-row">
           <select id="transcription-provider">
             <option value="openai">OpenAI</option>
@@ -212,9 +212,9 @@
             <option value="groq">Groq</option>
           </select>
           <span class="provider-badge" id="badge-transcription"></span>
-          <button class="btn-configure" id="btn-configure-transcription">⚙ Configure</button>
+          <button class="btn-configure" id="btn-configure-transcription">⚙ Configurar</button>
         </div>
-        <p class="hint-tiny">Anthropic, Gemini and Mistral don't support Whisper — always pick Azure, OpenAI or Groq here.</p>
+        <p class="hint-tiny">Anthropic, Gemini e Mistral não transcrevem áudio: escolha Azure, OpenAI ou Groq aqui. O Whisper local entra na próxima etapa.</p>
       </div>
 
     </section>
@@ -223,20 +223,20 @@
     <div id="provider-modal" class="modal-overlay">
       <div class="modal-dialog">
         <div class="modal-header">
-          <h2 id="modal-title">Configure Provider</h2>
+          <h2 id="modal-title">Configurar provedor</h2>
           <button id="btn-modal-close" class="modal-close" title="Close">✕</button>
         </div>
         <div class="modal-body">
           <p id="modal-hint" class="section-hint"></p>
           <div id="modal-fields"></div>
           <div class="modal-test-row">
-            <button id="btn-modal-test" class="btn-test">Test Connection</button>
+            <button id="btn-modal-test" class="btn-test">Testar conexão</button>
             <span id="modal-test-result" class="test-result"></span>
           </div>
         </div>
         <div class="modal-footer-btns">
-          <button id="btn-modal-cancel" class="btn-secondary">Cancel</button>
-          <button id="btn-modal-save"   class="btn-primary">Save</button>
+          <button id="btn-modal-cancel" class="btn-secondary">Cancelar</button>
+          <button id="btn-modal-save"   class="btn-primary">Salvar</button>
         </div>
       </div>
     </div>
@@ -272,45 +272,53 @@
     <!-- ── SHORTCUTS TAB ───────────────────────────────────────────────────── -->
     <section id="tab-shortcuts" class="tab-panel">
 
-      <div class="section-header">Keyboard shortcuts</div>
-      <p class="section-hint">Global — work even when the overlay doesn't have focus.</p>
+      <div class="section-header">Atalhos de teclado</div>
+      <p class="section-hint">Globais: funcionam mesmo sem o overlay em foco.</p>
 
       <table class="shortcuts-table">
         <tbody>
           <tr>
-            <td>Scroll up</td>
+            <td>Rolar para cima</td>
             <td><kbd>Ctrl+Alt+PgUp</kbd></td>
           </tr>
           <tr>
-            <td>Scroll down</td>
+            <td>Rolar para baixo</td>
             <td><kbd>Ctrl+Alt+PgDn</kbd></td>
           </tr>
           <tr>
-            <td>Open Controller</td>
+            <td>Abrir o Controller</td>
             <td><kbd>Ctrl+Alt+,</kbd></td>
           </tr>
           <tr>
-            <td>Load Script file</td>
+            <td>Abrir roteiro</td>
             <td><kbd>Ctrl+Alt+O</kbd></td>
           </tr>
           <tr>
-            <td>Toggle Move / Resize mode</td>
+            <td>Modo mover / redimensionar</td>
             <td><kbd>Ctrl+Alt+Home</kbd></td>
           </tr>
           <tr>
-            <td>Start / Stop Q&amp;A recording</td>
+            <td>Gravar / finalizar pergunta</td>
             <td><kbd>Ctrl+Alt+R</kbd></td>
           </tr>
           <tr>
-            <td>Switch Script ↔ Q&amp;A mode</td>
+            <td>Alternar Roteiro ↔ Perguntas</td>
             <td><kbd>Ctrl+Alt+M</kbd></td>
+          </tr>
+          <tr>
+            <td>Cancelar resposta</td>
+            <td><kbd>Ctrl+Alt+X</kbd></td>
+          </tr>
+          <tr>
+            <td>Repetir pergunta (inclusive corrigida)</td>
+            <td><kbd>Ctrl+Alt+Y</kbd></td>
           </tr>
         </tbody>
       </table>
 
       <p class="hint-tiny" style="margin-top:12px">
-        💡 <kbd>Ctrl+Alt+↑</kbd> and <kbd>Ctrl+Alt+↓</kbd> have been removed to avoid conflicts with Windows and Teams shortcuts.
-        Use <kbd>Ctrl+Alt+PgUp / PgDn</kbd> instead.
+        💡 <kbd>Ctrl+Alt+↑</kbd> e <kbd>Ctrl+Alt+↓</kbd> não são usados porque conflitam com atalhos do Windows e do Teams.
+        Use <kbd>Ctrl+Alt+PgUp / PgDn</kbd>.
       </p>
 
     </section>
