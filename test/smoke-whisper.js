@@ -27,7 +27,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
     configVersion: 2, transcriptionProvider: 'local', provider: 'anthropic',
-    whisperLocal: { pythonPath: python, modelsDir: path.join(home, 'models'), model: 'turbo',
+    whisperLocal: { pythonPath: python, modelsDir: process.env.ONAIR_TEST_MODELS_DIR || (process.env.ONAIR_WHISPER_REAL ? 'C:\\Whisper\\models' : path.join(home, 'models')), model: 'turbo',
       computeType: process.env.ONAIR_WHISPER_REAL ? 'float16' : 'int8', device: process.env.ONAIR_WHISPER_REAL ? 'cuda' : 'cpu',
       beamSize: '1', autoStart: 'app' },
   }));
