@@ -31,7 +31,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
       computeType: process.env.ONAIR_WHISPER_REAL ? 'float16' : 'int8', device: process.env.ONAIR_WHISPER_REAL ? 'cuda' : 'cpu',
       beamSize: '1', autoStart: 'app' },
   }));
-  const env = { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home, ELECTRON_RUN_AS_NODE: '' };
+  // ONAIR_USERDATA: on Windows getPath('appData') ignores %APPDATA%, so point the app at the temp folder explicitly
+  const env = { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home, ONAIR_USERDATA: dataDir, ONAIR_LEGACY_USERDATA: path.join(home, 'onAIr') };
+  delete env.ELECTRON_RUN_AS_NODE; // an empty value still counts as set on Windows
   if (!process.env.ONAIR_WHISPER_REAL) env.ONAIR_WHISPER_FAKE = '1';
   const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env });
   const results = [];

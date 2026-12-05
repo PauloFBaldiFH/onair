@@ -10,7 +10,8 @@ app.setAppUserModelId('com.onair.tcc');
 
 // The fork keeps its own data folder (%APPDATA%\onAIr-TCC) so it never touches
 // the original onAIr installed on the same machine. Must run before any getPath('userData').
-const LEGACY_USERDATA = path.join(app.getPath('appData'), 'onAIr');
+// ONAIR_USERDATA / ONAIR_LEGACY_USERDATA exist for tests: on Windows getPath('appData') ignores %APPDATA%.
+const LEGACY_USERDATA = process.env.ONAIR_LEGACY_USERDATA || path.join(app.getPath('appData'), 'onAIr');
 app.setPath('userData', process.env.ONAIR_USERDATA || path.join(app.getPath('appData'), 'onAIr-TCC'));
 
 const gotLock = app.requestSingleInstanceLock();

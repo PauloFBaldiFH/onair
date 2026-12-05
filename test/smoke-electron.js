@@ -23,7 +23,9 @@ const { startMock } = require('./mock-anthropic');
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox'],
-    env: { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home, ONAIR_ANTHROPIC_BASE_URL: mock.url, ELECTRON_RUN_AS_NODE: '' },
+    env: (() => { const e = { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home, ONAIR_ANTHROPIC_BASE_URL: mock.url,
+      ONAIR_USERDATA: path.join(home, 'onAIr-TCC'), ONAIR_LEGACY_USERDATA: legacyDir };
+      delete e.ELECTRON_RUN_AS_NODE; return e; })(),
   });
   const results = [];
   const check = (name, fn) => { try { fn(); results.push(`ok   ${name}`); } catch (e) { results.push(`FAIL ${name}: ${e.message}`); } };

@@ -34,7 +34,7 @@ test('missing python is reported, not thrown', async () => {
   assert.match(st.error, /Python não encontrado/);
 });
 
-test('lifecycle: start → warm-up → ready → transcribe WAV → stop', { skip: !PY && 'set ONAIR_TEST_PYTHON' }, async () => {
+test('lifecycle: start → warm-up → ready → transcribe WAV/WebM → stop', { skip: !PY && 'set ONAIR_TEST_PYTHON' }, async () => {
   process.env.ONAIR_WHISPER_FAKE = '1';
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w-'));
   const s = new WhisperService({ scriptPath: SCRIPT, logDir, getConfig: () => ({ pythonPath: PY, device: 'cpu', computeType: 'int8' }) });
@@ -50,6 +50,10 @@ test('lifecycle: start → warm-up → ready → transcribe WAV → stop', { ski
     assert.match(r.text, /1\.5s prompt=True hotwords=True vad=True/);
     const r2 = await s.transcribe(wav(1), { vocabulary: ['SCOBY'], useHotwords: false });
     assert.match(r2.text, /hotwords=False/);
+    // WebM/Opus is what MediaRecorder sends: decoded by PyAV directly (PyAV 19 regression in decode_audio)
+    const r3 = await s.transcribe(fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.webm')), { mime: 'audio/webm' });
+    assert.equal(r3.ok, true, r3.error);
+    assert.match(r3.text, /1\.[12]s/);
     const pid = s.proc.pid;
     await s.stop();
     assert.equal(s.state.status, 'stopped');

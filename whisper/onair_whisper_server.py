@@ -183,8 +183,29 @@ def read_audio(data: bytes):
                     return pcm.astype(np.float32) / 32768.0
         except wave.Error:
             pass
-    from faster_whisper.audio import decode_audio
-    return decode_audio(io.BytesIO(data), sampling_rate=SAMPLE_RATE)
+    return decode_with_pyav(data)
+
+
+def decode_with_pyav(data: bytes):
+    """Decode WebM/Opus (MediaRecorder) or any container to 16 kHz mono float32.
+    Not faster_whisper.audio.decode_audio: in faster-whisper 1.2.1 it passes
+    metadata_errors= to av.open(), which PyAV 19 rejects (HTTP 500 on WebM)."""
+    import av
+    chunks = []
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    with av.open(io.BytesIO(data), mode="r") as container:
+        stream = next((s for s in container.streams if s.type == "audio"), None)
+        if stream is None:
+            raise ValueError("no audio stream")
+        for frame in container.decode(stream):
+            frame.pts = None
+            for out in resampler.resample(frame):
+                chunks.append(out.to_ndarray().reshape(-1))
+        for out in resampler.resample(None):
+            chunks.append(out.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 app = FastAPI()
