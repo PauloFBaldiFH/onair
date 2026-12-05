@@ -757,6 +757,7 @@ ipcMain.handle('transcribe-audio', async (_, audioData) => {
 
 ipcMain.handle('whisper-ensure', () => ensureWhisper('qa'));
 ipcMain.handle('whisper-state',  () => whisper.state);
+ipcMain.on('whisper-recording', (_, active) => { if (getTranscriptionProvider() === 'local') whisper.setRecording(!!active); });
 ipcMain.handle('whisper-restart', async () => { await whisper.stop(); return whisper.start(); });
 
 // AI response: renderer sends recognised text, main calls OpenAI GPT

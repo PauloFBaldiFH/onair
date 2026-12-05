@@ -54,6 +54,9 @@ test('lifecycle: start → warm-up → ready → transcribe WAV/WebM → stop', 
     const r3 = await s.transcribe(fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.webm')), { mime: 'audio/webm' });
     assert.equal(r3.ok, true, r3.error);
     assert.match(r3.text, /1\.[12]s/);
+    const ka = await s.keepAliveOnce();
+    assert.equal(ka.ran, true, JSON.stringify(ka));
+    s.setRecording(true); assert.ok(s.keepAliveTimer); s.setRecording(false); assert.equal(s.keepAliveTimer, null);
     const pid = s.proc.pid;
     await s.stop();
     assert.equal(s.state.status, 'stopped');

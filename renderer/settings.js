@@ -39,6 +39,9 @@ const PROVIDER_META = {
           { value: 'qa',  label: 'Ao entrar em Perguntas' },
           { value: 'off', label: 'Só pelo botão Testar' },
         ], defaultVal: 'app' },
+      { id: 'keepAlive',   label: 'Manter a GPU ativa durante a gravação', type: 'select',
+        options: [ { value: 'on', label: 'Sim (evita ~0,2 s extra na primeira transcrição)' }, { value: 'off', label: 'Não' } ],
+        defaultVal: 'on', hint: 'Enquanto você grava, roda uma inferência mínima a cada 1,5 s para a placa não baixar o clock.' },
     ]},
   azure:     { name: 'Azure OpenAI',       hint: 'Needs a Whisper deployment and a GPT deployment. Get credentials in the Azure portal.',
     fields: [

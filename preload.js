@@ -34,4 +34,5 @@ contextBridge.exposeInMainWorld('tp', {
   onRepeatQuestion:  (cb) => ipcRenderer.on('repeat-question', ()     => cb()),
   onWhisperState:    (cb) => ipcRenderer.on('whisper-state',   (_, s) => cb(s)),
   getWhisperState:   ()   => ipcRenderer.invoke('whisper-state'),
+  whisperRecording:  (on) => ipcRenderer.send('whisper-recording', !!on),
 });

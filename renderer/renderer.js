@@ -405,6 +405,7 @@ function formatMetrics(r, sttMs) {
 
 function setRecordingUI(active) {
   isRecording = active;
+  window.tp.whisperRecording?.(active); // GPU keep-alive while the question is being spoken
   appEl.classList.toggle('recording', active);
   btnRecord.classList.toggle('recording', active);
   btnRecord.title      = active ? 'Finalizar gravação (Ctrl+Alt+R)' : 'Gravar pergunta (Ctrl+Alt+R)';

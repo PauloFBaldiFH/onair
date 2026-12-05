@@ -216,6 +216,33 @@ def check_token(token):
         raise HTTPException(status_code=401, detail="invalid token")
 
 
+KEEPALIVE_AUDIO = None
+
+
+@app.post("/v1/keepalive")
+def keepalive(x_onair_token: str = Header(default="")):
+    """Tiny inference while the user is speaking, so the GPU is at full clock when the
+    question ends (an idle RTX drops to P3/P5 within seconds: +200-250 ms on the first request).
+    Never queues behind a real transcription: skipped if the GPU is busy."""
+    global KEEPALIVE_AUDIO
+    check_token(x_onair_token)
+    if STATE.get("status") != "ready" or model is None:
+        return {"ran": False, "reason": "not ready"}
+    if not gpu_lock.acquire(blocking=False):
+        return {"ran": False, "reason": "busy"}
+    try:
+        if KEEPALIVE_AUDIO is None:
+            KEEPALIVE_AUDIO = warmup_signal(1.0)
+        t0 = time.perf_counter()
+        segments, _ = model.transcribe(KEEPALIVE_AUDIO, language="pt", beam_size=1, temperature=0,
+                                       vad_filter=False, condition_on_previous_text=False,
+                                       without_timestamps=True, max_new_tokens=4)
+        list(segments)
+        return {"ran": True, "ms": round((time.perf_counter() - t0) * 1000)}
+    finally:
+        gpu_lock.release()
+
+
 @app.get("/health")
 def health(x_onair_token: str = Header(default="")):
     check_token(x_onair_token)
