@@ -21,6 +21,25 @@ document.querySelectorAll('.eye-btn').forEach(btn => {
 
 // ── Provider config ───────────────────────────────────────────────────────────
 const PROVIDER_META = {
+  local:     { name: 'Whisper local (Faster-Whisper)', hint: 'Usa a instalação em C:\\Whisper. O app inicia o servidor em segundo plano, configura as DLLs da NVIDIA, aquece a GPU e encerra tudo ao fechar. "Testar conexão" inicia o Whisper e mede o tempo.',
+    fields: [
+      { id: 'pythonPath',  label: 'Python do ambiente virtual', type: 'text', placeholder: 'C:\\Whisper\\.venv\\Scripts\\python.exe', defaultVal: 'C:\\Whisper\\.venv\\Scripts\\python.exe' },
+      { id: 'modelsDir',   label: 'Pasta dos modelos', type: 'text', placeholder: 'C:\\Whisper\\models', defaultVal: 'C:\\Whisper\\models' },
+      { id: 'model',       label: 'Modelo', type: 'text', placeholder: 'turbo', defaultVal: 'turbo', hint: 'turbo = large-v3-turbo' },
+      { id: 'computeType', label: 'Precisão', type: 'select',
+        options: [
+          { value: 'float16',      label: 'FP16 (padrão)' },
+          { value: 'int8_float16', label: 'INT8 + FP16 (menos memória de vídeo)' },
+        ], defaultVal: 'float16' },
+      { id: 'beamSize',    label: 'Beam size', type: 'select',
+        options: [ { value: '1', label: '1 — mais rápido (padrão)' }, { value: '3', label: '3' }, { value: '5', label: '5 — mais preciso, mais lento' } ], defaultVal: '1' },
+      { id: 'autoStart',   label: 'Iniciar o Whisper', type: 'select',
+        options: [
+          { value: 'app', label: 'Junto com o onAIr (modelo sempre pronto)' },
+          { value: 'qa',  label: 'Ao entrar em Perguntas' },
+          { value: 'off', label: 'Só pelo botão Testar' },
+        ], defaultVal: 'app' },
+    ]},
   azure:     { name: 'Azure OpenAI',       hint: 'Needs a Whisper deployment and a GPT deployment. Get credentials in the Azure portal.',
     fields: [
       { id: 'endpoint',          label: 'Endpoint URL',        type: 'text',     placeholder: 'https://my-resource.openai.azure.com' },
@@ -105,6 +124,7 @@ let providerConfigs = {};
 
 function isConfigured(provider) {
   const c = providerConfigs[provider] || {};
+  if (provider === 'local') return true;
   return provider === 'azure' ? !!(c.endpoint && c.key) : !!c.key;
 }
 
@@ -270,6 +290,23 @@ function updateContextCount() {
     : '';
 }
 presentationCtxEl.addEventListener('input', updateContextCount);
+
+const vocabularyEl  = document.getElementById('vocabulary');
+const useHotwordsEl = document.getElementById('use-hotwords');
+
+// Local Whisper status under the transcription selector
+const whisperStatusLine = document.getElementById('whisper-status-line');
+function showWhisperStatus(st) {
+  if (!whisperStatusLine) return;
+  if (transcriptionSel.value !== 'local' || !st) { whisperStatusLine.textContent = ''; return; }
+  const labels = { stopped: '⏹ parado', starting: '⏳ iniciando', loading: '⏳ carregando modelo', warming: '🔥 aquecendo a GPU', ready: '✅ pronto', error: '❌ erro' };
+  let txt = `Whisper local: ${labels[st.status] || st.status}`;
+  if (st.status === 'ready') txt += ` em ${(st.readyMs / 1000).toFixed(1)} s · ${st.device} ${st.computeType} · aquecimento ${(st.warmupMs || []).join(' / ')} ms`;
+  if (st.status === 'error' && st.error) txt += ` — ${st.error}`;
+  whisperStatusLine.textContent = txt;
+}
+window.tpSettings.onWhisperState(showWhisperStatus);
+transcriptionSel.addEventListener('change', () => window.tpSettings.getWhisperState().then(showWhisperStatus));
 
 // ── DOM refs — Audio ──────────────────────────────────────────────────────────
 const audioDeviceSel  = document.getElementById('audio-device');
@@ -518,9 +555,15 @@ async function populate(cfg) {
     anthropic: { ...(cfg.anthropic || {}) },
     gemini:    { ...(cfg.gemini    || {}) },
     mistral:   { ...(cfg.mistral   || {}) },
+    local:     { ...(cfg.whisperLocal || {}) },
   };
   updateProviderBadge('badge-chat',          providerSel.value);
   updateProviderBadge('badge-transcription', transcriptionSel.value);
+  window.tpSettings.getWhisperState().then(showWhisperStatus);
+
+  // Vocabulary
+  vocabularyEl.value  = (cfg.vocabulary || []).join('\n');
+  useHotwordsEl.value = cfg.useHotwords || 'on';
 
   // Q&A prompt
   systemPromptEl.value    = cfg.systemPrompt       || '';
@@ -566,6 +609,9 @@ function buildConfig() {
     anthropic: { ...providerConfigs.anthropic },
     gemini:    { ...providerConfigs.gemini    },
     mistral:   { ...providerConfigs.mistral   },
+    whisperLocal: { ...providerConfigs.local },
+    vocabulary:   vocabularyEl.value.split(/\r?\n/).map(t => t.trim()).filter(Boolean),
+    useHotwords:  useHotwordsEl.value,
     appearance: {
       opacity:           parseInt(slOpacity.value, 10),
       fontSize:          parseInt(slFont.value, 10),

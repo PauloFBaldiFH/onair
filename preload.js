@@ -32,4 +32,6 @@ contextBridge.exposeInMainWorld('tp', {
   onAISlow:          (cb) => ipcRenderer.on('ai-slow',         (_, d) => cb(d)),
   onAICacheState:    (cb) => ipcRenderer.on('ai-cache-state',  (_, d) => cb(d)),
   onRepeatQuestion:  (cb) => ipcRenderer.on('repeat-question', ()     => cb()),
+  onWhisperState:    (cb) => ipcRenderer.on('whisper-state',   (_, s) => cb(s)),
+  getWhisperState:   ()   => ipcRenderer.invoke('whisper-state'),
 });

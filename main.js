@@ -49,6 +49,8 @@ function loadConfig() {
   } catch {
     config = normalizeConfig(null);
   }
+  // First run of the fork: use the local Whisper when the C:\Whisper install exists
+  if (imported && fs.existsSync(config.whisperLocal?.pythonPath || '')) config.transcriptionProvider = 'local';
   // Re-save at once so imported or older plaintext keys are stored encrypted
   if (imported || (raw && hasPlaintextSecrets(JSON.parse(raw)))) saveConfig();
 }
@@ -345,6 +347,7 @@ function registerHotkeys() {
 const WHISPER_CAPABLE = ['azure', 'openai', 'groq'];
 
 function getTranscriptionProvider() {
+  if (config.transcriptionProvider === 'local') return 'local';
   const main = config.provider || 'azure';
   return WHISPER_CAPABLE.includes(main) ? main : (config.transcriptionProvider || 'openai');
 }
@@ -496,6 +499,35 @@ function getAIResponse(question) {
     req.write(body);
     req.end();
   });
+}
+
+// ── Local Faster-Whisper (child process managed by onAIr) ────────────────────
+
+const { WhisperService } = require('./lib/whisperService');
+// The Python script must live outside app.asar so python.exe can read it
+const WHISPER_SCRIPT = path.join(__dirname, 'whisper', 'onair_whisper_server.py').replace('app.asar', 'app.asar.unpacked');
+const whisper = new WhisperService({
+  scriptPath: WHISPER_SCRIPT,
+  logDir: path.join(app.getPath('userData'), 'whisper'),
+  getConfig: () => config.whisperLocal,
+});
+whisper.on('state', (st) => {
+  win?.webContents.send('whisper-state', st);
+  settingsWin?.webContents.send('whisper-state', st);
+});
+
+// trigger: 'app' (startup) or 'qa' (entering Perguntas / recording)
+function ensureWhisper(trigger) {
+  if (config.transcriptionProvider !== 'local') return whisper.state;
+  const auto = config.whisperLocal?.autoStart || 'app';
+  if (auto === 'off' && trigger !== 'manual') return whisper.state;
+  if (auto === 'qa' && trigger === 'app') return whisper.state;
+  if (['stopped', 'error'].includes(whisper.state.status)) whisper.start();
+  return whisper.state;
+}
+
+function whisperSettingsKey() {
+  return JSON.stringify([config.transcriptionProvider === 'local', config.whisperLocal]);
 }
 
 // ── Anthropic Claude: streaming, prompt caching, pre-warm, metrics ───────────
@@ -689,6 +721,7 @@ app.whenReady().then(() => {
   registerHotkeys();
   createTray();
   setupAutoUpdater();
+  ensureWhisper('app');
   // Open Controller window automatically on launch
   createSettingsWindow();
   // Check for updates 10s after launch — quiet, only prompts if update found
@@ -696,6 +729,14 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => { cancelAnswer(); globalShortcut.unregisterAll(); });
+
+// Stop the Whisper server (and its whole process tree) before onAIr exits.
+let whisperStopped = false;
+app.on('before-quit', (e) => {
+  if (whisperStopped || !whisper.proc) return;
+  e.preventDefault();
+  whisper.stop().finally(() => { whisperStopped = true; app.quit(); });
+});
 // No-op: let win.on('close') handle quit so closing settings alone doesn't exit
 app.on('window-all-closed', () => {});
 
@@ -706,8 +747,16 @@ ipcMain.handle('transcribe-audio', async (_, audioData) => {
   const buf = Buffer.isBuffer(audioData)
     ? audioData
     : Buffer.from(audioData instanceof ArrayBuffer ? audioData : new Uint8Array(audioData));
+  if (getTranscriptionProvider() === 'local') {
+    return whisper.transcribe(buf, { mime: 'audio/webm', vocabulary: config.vocabulary,
+      useHotwords: config.useHotwords !== 'off', language: 'pt' });
+  }
   return transcribeWithWhisper(buf);
 });
+
+ipcMain.handle('whisper-ensure', () => ensureWhisper('qa'));
+ipcMain.handle('whisper-state',  () => whisper.state);
+ipcMain.handle('whisper-restart', async () => { await whisper.stop(); return whisper.start(); });
 
 // AI response: renderer sends recognised text, main calls OpenAI GPT
 ipcMain.handle('get-ai-response', async (_, question) => getAIResponse(question));
@@ -735,7 +784,7 @@ ipcMain.handle('ai-ask', async (_, { id, question, sttMs, endToRequestMs }) => {
 });
 
 ipcMain.handle('ai-cancel',  () => cancelAnswer());
-ipcMain.handle('ai-prewarm', () => prewarmAnthropic());
+ipcMain.handle('ai-prewarm', () => { ensureWhisper('qa'); return prewarmAnthropic(); });
 ipcMain.handle('ai-clear-history', () => { qaSession.history = []; return true; });
 
 ipcMain.handle('toggle-protect', () => {
@@ -790,7 +839,11 @@ ipcMain.handle('get-config',  () => ({ ...config, __protected: protected_, __con
 
 ipcMain.handle('save-config', (_, newConfig) => {
   // Merge instead of replace: fields the Controller does not send are kept
+  const whisperBefore = whisperSettingsKey();
   config = mergeIncoming(config, newConfig);
+  if (whisperSettingsKey() !== whisperBefore) {
+    whisper.stop().then(() => ensureWhisper('app'));
+  }
   saveConfig();
   win?.webContents.send('apply-config', {
     ...config.appearance,
@@ -802,6 +855,13 @@ ipcMain.handle('save-config', (_, newConfig) => {
 });
 
 ipcMain.handle('test-connection', async (_, { provider, cfg }) => {
+  if (provider === 'local') {
+    config.whisperLocal = { ...config.whisperLocal, ...cfg };
+    if (whisper.state.status === 'ready') await whisper.stop();
+    const st = await whisper.start();
+    if (st.status !== 'ready') return { ok: false, error: st.error || st.status };
+    return { ok: true, note: `Pronto em ${(st.readyMs / 1000).toFixed(1)} s · ${st.device} ${st.computeType} · aquecimento ${(st.warmupMs || []).join(' / ')} ms` };
+  }
   if (provider === 'anthropic') {
     if (!cfg.key) return { ok: false, error: 'Informe a chave da API.' };
     try {

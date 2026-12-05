@@ -277,6 +277,7 @@ async function onRecordingStopped() {
     const arrayBuffer   = await blob.arrayBuffer();
     const transcription = await window.tp.transcribeAudio(arrayBuffer);
     const sttMs         = performance.now() - tStop;
+    lastLocalSttMs      = transcription.local?.processing_ms ?? null;
     recLabel.textContent = 'REC';
     if (!transcription.ok) {
       showQAStatus(`❌ ${transcription.error}`);
@@ -296,6 +297,7 @@ async function onRecordingStopped() {
 
 // ── Asking the AI (streaming) ─────────────────────────────────────────────────
 let askSeq       = 0;
+let lastLocalSttMs = null;
 let currentAskId = 0;
 let lastQuestion = '';
 
@@ -368,6 +370,20 @@ window.tp.onAICacheState(({ state, error }) => {
   aiCacheEl.title       = error ? `Cache do contexto: ${error}` : 'Cache do contexto no Claude';
 });
 
+// Local Whisper status in the mode bar
+const whisperEl = document.getElementById('whisper-state');
+function showWhisperState(st) {
+  if (!st || st.status === 'stopped') { whisperEl.textContent = ''; whisperEl.className = ''; return; }
+  const labels = { starting: 'iniciando', loading: 'carregando modelo', warming: 'aquecendo GPU', ready: 'pronto', error: 'erro' };
+  whisperEl.textContent = `Whisper ● ${labels[st.status] || st.status}`;
+  whisperEl.className   = st.status;
+  whisperEl.title = st.status === 'ready'
+    ? `Whisper local pronto em ${(st.readyMs / 1000).toFixed(1)} s (${st.device}, ${st.computeType}); aquecimento ${(st.warmupMs || []).join(' / ')} ms`
+    : (st.error || 'Whisper local');
+}
+window.tp.onWhisperState(showWhisperState);
+window.tp.getWhisperState().then(showWhisperState);
+
 function setQAState(msg, kind = '') {
   qaState.textContent = msg;
   qaState.className   = kind;
@@ -377,7 +393,7 @@ const fmtS = (ms) => ms == null ? '–' : `${(ms / 1000).toFixed(2).replace('.',
 
 function formatMetrics(r, sttMs) {
   const parts = [];
-  if (sttMs != null) parts.push(`STT ${fmtS(sttMs)}`);
+  if (sttMs != null) parts.push(`STT ${fmtS(sttMs)}${lastLocalSttMs != null ? ` (GPU ${fmtS(lastLocalSttMs)})` : ''}`);
   if (r.timing?.ttftMs != null) parts.push(`1º token ${fmtS(r.timing.ttftMs)}`);
   if (r.endToFirstTokenMs != null) parts.push(`fim da pergunta → 1º token ${fmtS(r.endToFirstTokenMs)}`);
   if (r.timing?.totalMs != null) parts.push(`total ${fmtS(r.timing.totalMs)}`);

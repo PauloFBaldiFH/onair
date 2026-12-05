@@ -415,6 +415,14 @@ kbd, code {
   color: rgba(255,255,255,0.35);
 }
 
+#whisper-state {
+  font-size: 10px;
+  color: rgba(255,255,255,0.35);
+  margin-left: 10px;
+}
+#whisper-state.ready   { color: #69db7c; }
+#whisper-state.loading, #whisper-state.warming, #whisper-state.starting { color: #ffd43b; }
+#whisper-state.error   { color: #ff8787; }
 #ai-cache-state {
   font-size: 10px;
   color: rgba(255,255,255,0.35);

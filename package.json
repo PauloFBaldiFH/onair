@@ -65,6 +65,9 @@
       "**/*",
       "!test/**",
       "!dist/**"
+    ],
+    "asarUnpack": [
+      "whisper/**"
     ]
   },
   "dependencies": {

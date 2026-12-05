@@ -114,18 +114,33 @@
     <!-- ── AUDIO TAB ──────────────────────────────────────────────────────── -->
     <section id="tab-audio" class="tab-panel">
 
-      <div class="section-header">Microphone</div>
-      <p class="section-hint">Input device used for Q&amp;A recording.</p>
+      <div class="section-header">Microfone</div>
+      <p class="section-hint">Dispositivo usado para gravar as perguntas.</p>
 
       <div class="field">
-        <label for="audio-device">Device</label>
+        <label for="audio-device">Dispositivo</label>
         <div class="audio-row">
           <select id="audio-device"></select>
-          <button class="btn-test" id="btn-refresh-audio" title="Refresh device list">↺ Refresh</button>
+          <button class="btn-test" id="btn-refresh-audio" title="Atualizar lista">↺ Atualizar</button>
         </div>
         <p class="hint-tiny" id="audio-perm-hint" style="display:none;color:#fa5252">
-          ⚠️ Grant microphone permission first — click Refresh after allowing it in Electron.
+          ⚠️ Permita o acesso ao microfone e clique em Atualizar.
         </p>
+      </div>
+
+      <div class="section-header" style="margin-top:14px">Vocabulário científico</div>
+      <p class="section-hint">Termos que o Whisper deve reconhecer. Independente do contexto enviado ao Claude.</p>
+      <div class="field">
+        <label for="vocabulary">Um termo por linha</label>
+        <textarea id="vocabulary" rows="7" spellcheck="false"></textarea>
+        <p class="hint-tiny">Usado como <em>initial_prompt</em> no Whisper local (e como <em>prompt</em> na OpenAI e no Groq).</p>
+      </div>
+      <div class="field">
+        <label for="use-hotwords">Reforço de termos (<em>hotwords</em>, só no Whisper local)</label>
+        <select id="use-hotwords">
+          <option value="on">Ligado</option>
+          <option value="off">Desligado (use se aparecerem termos que não foram ditos)</option>
+        </select>
       </div>
 
       <!-- System audio / Both / Speaker sections hidden (not ready yet) -->
@@ -207,6 +222,7 @@
         <label>Provedor de transcrição (Whisper)</label>
         <div class="provider-select-row">
           <select id="transcription-provider">
+            <option value="local">Local (Faster-Whisper na GPU)</option>
             <option value="openai">OpenAI</option>
             <option value="azure">Azure OpenAI</option>
             <option value="groq">Groq</option>
@@ -214,7 +230,8 @@
           <span class="provider-badge" id="badge-transcription"></span>
           <button class="btn-configure" id="btn-configure-transcription">⚙ Configurar</button>
         </div>
-        <p class="hint-tiny">Anthropic, Gemini e Mistral não transcrevem áudio: escolha Azure, OpenAI ou Groq aqui. O Whisper local entra na próxima etapa.</p>
+        <p class="hint-tiny" id="whisper-status-line"></p>
+        <p class="hint-tiny">Anthropic, Gemini e Mistral não transcrevem áudio: escolha o Whisper local, Azure, OpenAI ou Groq aqui. O Whisper local é iniciado e encerrado pelo próprio app.</p>
       </div>
 
     </section>
