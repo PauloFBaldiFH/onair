@@ -17,4 +17,7 @@ contextBridge.exposeInMainWorld('tpSettings', {
   getAppVersion:            ()        => ipcRenderer.invoke('get-app-version'),
   onLoadedScript:           (cb)      => ipcRenderer.on('ctrl-script-loaded',       (_, n) => cb(n)),
   checkForUpdates:          ()        => ipcRenderer.invoke('check-for-updates'),
+  onWhisperState:           (cb)      => ipcRenderer.on('whisper-state', (_, s) => cb(s)),
+  getWhisperState:          ()        => ipcRenderer.invoke('whisper-state'),
+  restartWhisper:           ()        => ipcRenderer.invoke('whisper-restart'),
 });

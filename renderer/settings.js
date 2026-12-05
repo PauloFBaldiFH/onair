@@ -21,6 +21,28 @@ document.querySelectorAll('.eye-btn').forEach(btn => {
 
 // ── Provider config ───────────────────────────────────────────────────────────
 const PROVIDER_META = {
+  local:     { name: 'Whisper local (Faster-Whisper)', hint: 'Usa a instalação em C:\\Whisper. O app inicia o servidor em segundo plano, configura as DLLs da NVIDIA, aquece a GPU e encerra tudo ao fechar. "Testar conexão" inicia o Whisper e mede o tempo.',
+    fields: [
+      { id: 'pythonPath',  label: 'Python do ambiente virtual', type: 'text', placeholder: 'C:\\Whisper\\.venv\\Scripts\\python.exe', defaultVal: 'C:\\Whisper\\.venv\\Scripts\\python.exe' },
+      { id: 'modelsDir',   label: 'Pasta dos modelos', type: 'text', placeholder: 'C:\\Whisper\\models', defaultVal: 'C:\\Whisper\\models' },
+      { id: 'model',       label: 'Modelo', type: 'text', placeholder: 'turbo', defaultVal: 'turbo', hint: 'turbo = large-v3-turbo' },
+      { id: 'computeType', label: 'Precisão', type: 'select',
+        options: [
+          { value: 'float16',      label: 'FP16 (padrão)' },
+          { value: 'int8_float16', label: 'INT8 + FP16 (menos memória de vídeo)' },
+        ], defaultVal: 'float16' },
+      { id: 'beamSize',    label: 'Beam size', type: 'select',
+        options: [ { value: '1', label: '1 — mais rápido (padrão)' }, { value: '3', label: '3' }, { value: '5', label: '5 — mais preciso, mais lento' } ], defaultVal: '1' },
+      { id: 'autoStart',   label: 'Iniciar o Whisper', type: 'select',
+        options: [
+          { value: 'app', label: 'Junto com o onAIr (modelo sempre pronto)' },
+          { value: 'qa',  label: 'Ao entrar em Perguntas' },
+          { value: 'off', label: 'Só pelo botão Testar' },
+        ], defaultVal: 'app' },
+      { id: 'keepAlive',   label: 'Manter a GPU ativa durante a gravação', type: 'select',
+        options: [ { value: 'on', label: 'Sim (evita ~0,2 s extra na primeira transcrição)' }, { value: 'off', label: 'Não' } ],
+        defaultVal: 'on', hint: 'Enquanto você grava, roda uma inferência mínima a cada 1,5 s para a placa não baixar o clock.' },
+    ]},
   azure:     { name: 'Azure OpenAI',       hint: 'Needs a Whisper deployment and a GPT deployment. Get credentials in the Azure portal.',
     fields: [
       { id: 'endpoint',          label: 'Endpoint URL',        type: 'text',     placeholder: 'https://my-resource.openai.azure.com' },
@@ -40,15 +62,43 @@ const PROVIDER_META = {
       { id: 'whisperModel', label: 'Whisper model', type: 'text',     placeholder: 'whisper-large-v3',      defaultVal: 'whisper-large-v3' },
       { id: 'chatModel',    label: 'Chat model',    type: 'text',     placeholder: 'llama-3.3-70b-versatile', defaultVal: 'llama-3.3-70b-versatile' },
     ]},
-  anthropic: { name: 'Anthropic Claude',   hint: 'Chat only — get your key at console.anthropic.com. Transcription will use the Whisper provider.',
+  anthropic: { name: 'Anthropic Claude',   hint: 'Somente chat; a transcrição usa o provedor de Whisper. Chave em console.anthropic.com. As respostas chegam em streaming e o contexto do TCC fica em cache.',
     fields: [
-      { id: 'key',       label: 'API Key',    type: 'password', placeholder: 'sk-ant-••••••••' },
-      { id: 'chatModel', label: 'Chat model', type: 'select',
+      { id: 'key',       label: 'Chave da API',    type: 'password', placeholder: 'sk-ant-••••••••' },
+      { id: 'chatModel', label: 'Modelo', type: 'select',
         options: [
-          { value: 'claude-3-5-haiku-20241022',  label: 'claude-3-5-haiku (fast)' },
-          { value: 'claude-3-5-sonnet-20241022', label: 'claude-3-5-sonnet (balanced)' },
-          { value: 'claude-opus-4-5',            label: 'claude-opus-4 (powerful)' },
-        ], defaultVal: 'claude-3-5-haiku-20241022' },
+          { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — rápido e preciso (padrão)' },
+          { value: 'claude-opus-5-5',   label: 'Claude Opus 5.5 — mais forte, mais lento' },
+          { value: 'claude-haiku-5-5',  label: 'Claude Haiku 5.5 — o mais rápido e barato' },
+          { value: 'claude-fable-5-2',  label: 'Claude Fable 5.2 — o mais capaz, caro' },
+          { value: 'claude-sonnet-5',   label: 'Claude Sonnet 5' },
+          { value: 'claude-opus-5',     label: 'Claude Opus 5' },
+          { value: 'custom',            label: 'Outro (ID personalizado)…' },
+        ], defaultVal: 'claude-sonnet-5-5' },
+      { id: 'customModel', label: 'ID personalizado', type: 'text', placeholder: 'claude-…', hint: 'usado quando o modelo é "Outro"' },
+      { id: 'effort', label: 'Esforço de raciocínio', type: 'select',
+        options: [
+          { value: 'low',     label: 'Baixo — menor latência (recomendado)' },
+          { value: 'medium',  label: 'Médio' },
+          { value: 'high',    label: 'Alto' },
+          { value: 'default', label: 'Padrão do modelo' },
+        ], defaultVal: 'low' },
+      { id: 'thinking', label: 'Raciocínio antes de responder', type: 'select',
+        options: [
+          { value: 'off',      label: 'Desligado quando o modelo permite (mais rápido)' },
+          { value: 'adaptive', label: 'Adaptativo (o modelo decide)' },
+        ], defaultVal: 'off' },
+      { id: 'maxTokens', label: 'Tamanho máximo da resposta (tokens)', type: 'text', placeholder: '1024', defaultVal: '1024' },
+      { id: 'cacheTtl', label: 'Duração do cache do contexto', type: 'select',
+        options: [
+          { value: '1h', label: '1 hora (cobre apresentação + perguntas)' },
+          { value: '5m', label: '5 minutos (mais barato para gravar)' },
+        ], defaultVal: '1h' },
+      { id: 'prewarm', label: 'Pré-aquecer cache ao entrar em Perguntas', type: 'select',
+        options: [ { value: 'on', label: 'Sim' }, { value: 'off', label: 'Não' } ], defaultVal: 'on' },
+      { id: 'historyTurns', label: 'Perguntas anteriores enviadas como contexto', type: 'text', placeholder: '3', defaultVal: '3', hint: '0 a 10' },
+      { id: 'fallback', label: 'Fallback do servidor em caso de recusa', type: 'select',
+        options: [ { value: 'on', label: 'Ligado' }, { value: 'off', label: 'Desligado' } ], defaultVal: 'on' },
     ]},
   gemini:    { name: 'Google Gemini',      hint: 'Chat only — get your key at aistudio.google.com. Transcription will use the Whisper provider.',
     fields: [
@@ -77,6 +127,7 @@ let providerConfigs = {};
 
 function isConfigured(provider) {
   const c = providerConfigs[provider] || {};
+  if (provider === 'local') return true;
   return provider === 'azure' ? !!(c.endpoint && c.key) : !!c.key;
 }
 
@@ -111,7 +162,7 @@ function openProviderModal(provider) {
   if (!meta) return;
   currentModalProvider = provider;
 
-  modalTitle.textContent = `Configure — ${meta.name}`;
+  modalTitle.textContent = `Configurar — ${meta.name}`;
   modalHint.textContent  = meta.hint;
   modalTestResult.textContent = '';
   modalTestResult.className   = 'test-result';
@@ -207,11 +258,11 @@ modalTestBtn.addEventListener('click', async () => {
   if (!currentModalProvider) return;
   const vals   = getModalValues();
   modalTestBtn.disabled       = true;
-  modalTestResult.textContent = '⏳ Testing…';
+  modalTestResult.textContent = '⏳ Testando…';
   modalTestResult.className   = 'test-result';
   try {
     const r = await window.tpSettings.testConnection({ provider: currentModalProvider, cfg: vals });
-    modalTestResult.textContent = r.ok ? '✅ Connected!' : `❌ ${r.error || 'Failed'}`;
+    modalTestResult.textContent = r.ok ? `✅ ${r.note || 'Conectado!'}` : `❌ ${r.error || 'Falhou'}`;
     modalTestResult.className   = r.ok ? 'test-result ok' : 'test-result err';
   } catch (e) {
     modalTestResult.textContent = `❌ ${e.message}`;
@@ -230,6 +281,35 @@ providerModal.addEventListener('click', e => {
 const systemPromptEl    = document.getElementById('system-prompt');
 const presentationCtxEl = document.getElementById('presentation-context');
 const btnResetPrompt    = document.getElementById('btn-reset-prompt');
+
+// Rough size of the document context: ~3.5 characters per token in Portuguese
+// on current Claude models (the exact number is in the overlay metrics).
+const contextCountEl = document.getElementById('context-count');
+function updateContextCount() {
+  if (!contextCountEl) return;
+  const n = presentationCtxEl.value.length;
+  contextCountEl.textContent = n
+    ? `${n.toLocaleString('pt-BR')} caracteres · ~${Math.round(n / 3.5).toLocaleString('pt-BR')} tokens (estimativa)`
+    : '';
+}
+presentationCtxEl.addEventListener('input', updateContextCount);
+
+const vocabularyEl  = document.getElementById('vocabulary');
+const useHotwordsEl = document.getElementById('use-hotwords');
+
+// Local Whisper status under the transcription selector
+const whisperStatusLine = document.getElementById('whisper-status-line');
+function showWhisperStatus(st) {
+  if (!whisperStatusLine) return;
+  if (transcriptionSel.value !== 'local' || !st) { whisperStatusLine.textContent = ''; return; }
+  const labels = { stopped: '⏹ parado', starting: '⏳ iniciando', loading: '⏳ carregando modelo', warming: '🔥 aquecendo a GPU', ready: '✅ pronto', error: '❌ erro' };
+  let txt = `Whisper local: ${labels[st.status] || st.status}`;
+  if (st.status === 'ready') txt += ` em ${(st.readyMs / 1000).toFixed(1)} s · ${st.device} ${st.computeType} · aquecimento ${(st.warmupMs || []).join(' / ')} ms`;
+  if (st.status === 'error' && st.error) txt += ` — ${st.error}`;
+  whisperStatusLine.textContent = txt;
+}
+window.tpSettings.onWhisperState(showWhisperStatus);
+transcriptionSel.addEventListener('change', () => window.tpSettings.getWhisperState().then(showWhisperStatus));
 
 // ── DOM refs — Audio ──────────────────────────────────────────────────────────
 const audioDeviceSel  = document.getElementById('audio-device');
@@ -337,7 +417,7 @@ function syncPresetHighlight() {
 }
 
 // ── Reset prompt ──────────────────────────────────────────────────────────────
-const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant supporting a sales or technical presentation. The presenter received a question from a client and needs a concise answer they can read aloud. Respond in the same language as the question. Keep your answer clear and under 4 sentences.';
+let DEFAULT_SYSTEM_PROMPT = ''; // filled from the main process (lib/config.js)
 
 btnResetPrompt.addEventListener('click', () => {
   systemPromptEl.value = DEFAULT_SYSTEM_PROMPT;
@@ -455,6 +535,11 @@ let originalConfig = null;
 async function loadConfig() {
   const cfg = await window.tpSettings.getConfig();
   originalConfig = JSON.parse(JSON.stringify(cfg));
+  DEFAULT_SYSTEM_PROMPT = cfg.__defaultSystemPrompt || DEFAULT_SYSTEM_PROMPT;
+  if (cfg.__secretsStorage === 'memory-only') {
+    saveStatus.textContent = '⚠ O sistema não oferece criptografia: as chaves ficam só na memória e precisam ser digitadas a cada abertura.';
+    saveStatus.className   = 'err';
+  }
   // Init Controller protect button state
   updateProtectButton(cfg.__controllerProtected ?? false);
   await populate(cfg);
@@ -473,13 +558,20 @@ async function populate(cfg) {
     anthropic: { ...(cfg.anthropic || {}) },
     gemini:    { ...(cfg.gemini    || {}) },
     mistral:   { ...(cfg.mistral   || {}) },
+    local:     { ...(cfg.whisperLocal || {}) },
   };
   updateProviderBadge('badge-chat',          providerSel.value);
   updateProviderBadge('badge-transcription', transcriptionSel.value);
+  window.tpSettings.getWhisperState().then(showWhisperStatus);
+
+  // Vocabulary
+  vocabularyEl.value  = (cfg.vocabulary || []).join('\n');
+  useHotwordsEl.value = cfg.useHotwords || 'on';
 
   // Q&A prompt
   systemPromptEl.value    = cfg.systemPrompt       || '';
   presentationCtxEl.value = cfg.presentationContext || '';
+  updateContextCount();
 
   // Appearance
   const a = cfg.appearance || {};
@@ -520,6 +612,9 @@ function buildConfig() {
     anthropic: { ...providerConfigs.anthropic },
     gemini:    { ...providerConfigs.gemini    },
     mistral:   { ...providerConfigs.mistral   },
+    whisperLocal: { ...providerConfigs.local },
+    vocabulary:   vocabularyEl.value.split(/\r?\n/).map(t => t.trim()).filter(Boolean),
+    useHotwords:  useHotwordsEl.value,
     appearance: {
       opacity:           parseInt(slOpacity.value, 10),
       fontSize:          parseInt(slFont.value, 10),

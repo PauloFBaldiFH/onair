@@ -20,15 +20,17 @@
   "scripts": {
     "start": "cmd /C \"set ELECTRON_RUN_AS_NODE=&& electron .\"",
     "build": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win\"",
-    "build:portable": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable\""
+    "build:portable": "cmd /C \"set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable\"",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^28.3.3",
-    "electron-builder": "^26.8.1"
+    "electron-builder": "^26.8.1",
+    "playwright": "^1.63.0"
   },
   "build": {
-    "appId": "com.onair.app",
-    "productName": "onAIr",
+    "appId": "com.onair.tcc",
+    "productName": "onAIr TCC",
     "directories": {
       "output": "dist"
     },
@@ -57,12 +59,20 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "rafasouza_microsoft",
-      "repo": "onair",
-      "private": true
-    }
+      "owner": "PauloFBaldiFH",
+      "repo": "onair"
+    },
+    "files": [
+      "**/*",
+      "!test/**",
+      "!dist/**"
+    ],
+    "asarUnpack": [
+      "whisper/**"
+    ]
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "electron-updater": "^6.8.3"
   }
 }

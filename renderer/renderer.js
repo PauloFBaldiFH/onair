@@ -23,6 +23,9 @@ const qaBody      = document.getElementById('qa-body');
 const qaQuestion  = document.getElementById('qa-question');
 const qaAnswer    = document.getElementById('qa-answer');
 const recLabel    = document.getElementById('rec-label');
+const qaState     = document.getElementById('qa-state');
+const qaMetrics   = document.getElementById('qa-metrics');
+const aiCacheEl   = document.getElementById('ai-cache-state');
 
 // Browser DOM refs
 const browserPanel = document.getElementById('browser-panel');
@@ -161,7 +164,8 @@ document.querySelectorAll('.mode-tab').forEach(btn => {
   btn.addEventListener('click', () => setMode(btn.dataset.mode));
 });
 
-function setMode(mode) {
+function setMode(mode, { prewarm = true } = {}) {
+  if (prewarm && mode === 'qa' && currentMode !== 'qa') window.tp.prewarmAI?.(); // warm the Claude cache early
   currentMode = mode;
   appEl.classList.toggle('qa-mode',      mode === 'qa');
   appEl.classList.toggle('browser-mode', mode === 'browser');
@@ -239,11 +243,12 @@ async function startRecording() {
     mediaRecorder.start(500);
 
     setRecordingUI(true);
+    window.tp.prewarmAI?.();
     const sourceLabel = { microphone: '🎤', system: '🔊', both: '🎤+🔊' }[source] || '🎤';
-    showQAStatus(`${sourceLabel} Recording… press R again to stop`);
+    showQAStatus(`${sourceLabel} Gravando… Ctrl+Alt+R para finalizar`);
     setMode('qa');
   } catch (e) {
-    showQAStatus(`❌ Audio error: ${e.message}`);
+    showQAStatus(`❌ Erro de áudio: ${e.message}`);
     setMode('qa');
   }
 }
@@ -262,41 +267,148 @@ function stopRecording() {
 }
 
 async function onRecordingStopped() {
+  const tStop    = performance.now(); // end of the question (manual stop)
   const mimeType = mediaRecorder?.mimeType || 'audio/webm';
   const blob     = new Blob(audioChunks, { type: mimeType });
   audioChunks    = [];
 
-  showQAStatus('⏳ Transcribing with Whisper…');
+  showQAStatus('⏳ Transcrevendo…');
   try {
     const arrayBuffer   = await blob.arrayBuffer();
     const transcription = await window.tp.transcribeAudio(arrayBuffer);
+    const sttMs         = performance.now() - tStop;
+    lastLocalSttMs      = transcription.local?.processing_ms ?? null;
+    recLabel.textContent = 'REC';
     if (!transcription.ok) {
       showQAStatus(`❌ ${transcription.error}`);
-      recLabel.textContent = 'REC';
       return;
     }
-    const question = transcription.text;
-    showQAStatus('🤖 Getting AI response…');
-    const ai = await window.tp.getAIResponse(question);
-    recLabel.textContent = 'REC';
-    if (!ai.ok) {
-      showQAStatus(`❌ ${ai.error}`);
-    } else {
-      qaStatusMsg.textContent = '';
-      qaQuestion.textContent  = question;
-      qaAnswer.textContent    = ai.text;
+    const question = (transcription.text || '').trim();
+    if (!question) {
+      showQAStatus('🔇 Nenhuma fala reconhecida');
+      return;
     }
+    await askQuestion(question, { sttMs, tStop });
   } catch (e) {
     showQAStatus(`❌ ${e.message}`);
     recLabel.textContent = 'REC';
   }
 }
 
+// ── Asking the AI (streaming) ─────────────────────────────────────────────────
+let askSeq       = 0;
+let lastLocalSttMs = null;
+let currentAskId = 0;
+let lastQuestion = '';
+
+async function askQuestion(question, { sttMs = null, tStop = null } = {}) {
+  lastQuestion = question;
+  const id = ++askSeq;
+  currentAskId = id;
+  qaStatusMsg.textContent = '';
+  qaQuestion.textContent  = question;
+  qaAnswer.textContent    = '';
+  qaMetrics.textContent   = '';
+  setQAState('🤖 Gerando resposta… (Ctrl+Alt+X cancela)');
+  setMode('qa', { prewarm: false });
+
+  const endToRequestMs = tStop != null ? performance.now() - tStop : null;
+  let r;
+  try {
+    r = await window.tp.askAI({ id, question, sttMs, endToRequestMs });
+  } catch (e) {
+    r = { ok: false, error: e.message };
+  }
+  if (id !== currentAskId) return; // a newer question replaced this one
+
+  if (r.text && r.ok) qaAnswer.textContent = r.text;
+  if (!r.ok) {
+    setQAState(r.cancelled ? '⏹ Resposta cancelada' : `❌ ${r.error}`, r.cancelled ? 'warn' : 'err');
+  } else if (r.stopReason === 'max_tokens') {
+    setQAState('⚠ Resposta cortada pelo limite de tokens', 'warn');
+  } else if (r.stopReason === 'refusal') {
+    setQAState('⚠ O modelo recusou responder', 'warn');
+  } else {
+    setQAState('');
+  }
+  qaMetrics.textContent = formatMetrics(r, sttMs);
+}
+
+window.tp.onAIDelta(({ id, text }) => {
+  if (id !== currentAskId) return;
+  qaAnswer.textContent += text;
+});
+window.tp.onAIFirstToken(({ id }) => {
+  if (id === currentAskId) setQAState('✍ Respondendo… (Ctrl+Alt+X cancela)');
+});
+window.tp.onAISlow(({ id }) => {
+  if (id === currentAskId) setQAState('⏳ A API está demorando… Ctrl+Alt+X cancela, Ctrl+Alt+Y repete', 'warn');
+});
+window.tp.onRepeatQuestion(() => {
+  const q = qaQuestion.textContent.trim() || lastQuestion;
+  if (q) askQuestion(q);
+});
+
+// Correct the transcription in place: Enter resends, Esc restores.
+qaQuestion.contentEditable = 'plaintext-only';
+qaQuestion.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    const q = qaQuestion.textContent.trim();
+    qaQuestion.blur();
+    if (q) askQuestion(q);
+  } else if (e.key === 'Escape') {
+    qaQuestion.textContent = lastQuestion;
+    qaQuestion.blur();
+  }
+});
+
+window.tp.onAICacheState(({ state, error }) => {
+  const labels = { warm: 'cache ● pronto', warming: 'cache ● aquecendo', cold: 'cache ● frio' };
+  aiCacheEl.textContent = labels[state] || '';
+  aiCacheEl.className   = state || '';
+  aiCacheEl.title       = error ? `Cache do contexto: ${error}` : 'Cache do contexto no Claude';
+});
+
+// Local Whisper status in the mode bar
+const whisperEl = document.getElementById('whisper-state');
+function showWhisperState(st) {
+  if (!st || st.status === 'stopped') { whisperEl.textContent = ''; whisperEl.className = ''; return; }
+  const labels = { starting: 'iniciando', loading: 'carregando modelo', warming: 'aquecendo GPU', ready: 'pronto', error: 'erro' };
+  whisperEl.textContent = `Whisper ● ${labels[st.status] || st.status}`;
+  whisperEl.className   = st.status;
+  whisperEl.title = st.status === 'ready'
+    ? `Whisper local pronto em ${(st.readyMs / 1000).toFixed(1)} s (${st.device}, ${st.computeType}); aquecimento ${(st.warmupMs || []).join(' / ')} ms`
+    : (st.error || 'Whisper local');
+}
+window.tp.onWhisperState(showWhisperState);
+window.tp.getWhisperState().then(showWhisperState);
+
+function setQAState(msg, kind = '') {
+  qaState.textContent = msg;
+  qaState.className   = kind;
+}
+
+const fmtS = (ms) => ms == null ? '–' : `${(ms / 1000).toFixed(2).replace('.', ',')} s`;
+
+function formatMetrics(r, sttMs) {
+  const parts = [];
+  if (sttMs != null) parts.push(`STT ${fmtS(sttMs)}${lastLocalSttMs != null ? ` (GPU ${fmtS(lastLocalSttMs)})` : ''}`);
+  if (r.timing?.ttftMs != null) parts.push(`1º token ${fmtS(r.timing.ttftMs)}`);
+  if (r.endToFirstTokenMs != null) parts.push(`fim da pergunta → 1º token ${fmtS(r.endToFirstTokenMs)}`);
+  if (r.timing?.totalMs != null) parts.push(`total ${fmtS(r.timing.totalMs)}`);
+  if (r.cacheRatio != null) parts.push(`cache ${Math.round(r.cacheRatio * 100)}%`);
+  if (r.cost != null) parts.push(`US$ ${r.cost.toFixed(4).replace('.', ',')}`);
+  if (r.model) parts.push(r.model);
+  return parts.join(' · ');
+}
+
 function setRecordingUI(active) {
   isRecording = active;
+  window.tp.whisperRecording?.(active); // GPU keep-alive while the question is being spoken
   appEl.classList.toggle('recording', active);
   btnRecord.classList.toggle('recording', active);
-  btnRecord.title      = active ? 'Stop recording (Ctrl+Alt+R)' : 'Start recording (Ctrl+Alt+R)';
+  btnRecord.title      = active ? 'Finalizar gravação (Ctrl+Alt+R)' : 'Gravar pergunta (Ctrl+Alt+R)';
   recLabel.textContent = 'REC';
 }
 
