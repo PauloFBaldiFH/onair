@@ -496,6 +496,10 @@ async function loadConfig() {
   const cfg = await window.tpSettings.getConfig();
   originalConfig = JSON.parse(JSON.stringify(cfg));
   DEFAULT_SYSTEM_PROMPT = cfg.__defaultSystemPrompt || DEFAULT_SYSTEM_PROMPT;
+  if (cfg.__secretsStorage === 'memory-only') {
+    saveStatus.textContent = '⚠ O sistema não oferece criptografia: as chaves ficam só na memória e precisam ser digitadas a cada abertura.';
+    saveStatus.className   = 'err';
+  }
   // Init Controller protect button state
   updateProtectButton(cfg.__controllerProtected ?? false);
   await populate(cfg);

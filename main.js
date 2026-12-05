@@ -6,7 +6,12 @@ const fs    = require('fs');
 const https = require('https');
 
 // Tell Windows this is "onAIr", not generic Electron — helps with taskbar grouping & tray identity
-app.setAppUserModelId('com.onair.app');
+app.setAppUserModelId('com.onair.tcc');
+
+// The fork keeps its own data folder (%APPDATA%\onAIr-TCC) so it never touches
+// the original onAIr installed on the same machine. Must run before any getPath('userData').
+const LEGACY_USERDATA = path.join(app.getPath('appData'), 'onAIr');
+app.setPath('userData', process.env.ONAIR_USERDATA || path.join(app.getPath('appData'), 'onAIr-TCC'));
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { app.quit(); }
@@ -22,28 +27,46 @@ let protectedCtrl  = false;  // Controller window not protected by default (visi
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const { DEFAULT_CONFIG, normalizeConfig, mergeIncoming, encryptSecrets, decryptSecrets } = require('./lib/config');
+const { DEFAULT_CONFIG, SECRET_PATHS, ENC_PREFIX, normalizeConfig, mergeIncoming, encryptSecrets, decryptSecrets, stripSecrets } = require('./lib/config');
 const claude = require('./lib/claude');
 
 let config     = normalizeConfig(null);
 let configPath = null;
 
+let secretsStorage = 'none'; // 'encrypted' | 'memory-only' | 'none'
+
 function loadConfig() {
   configPath = path.join(app.getPath('userData'), 'config.json');
+  let raw = null;
+  let imported = false;
+  try { raw = fs.readFileSync(configPath, 'utf-8'); } catch {}
+  if (raw == null) {
+    // First run of the fork: import the original app's settings (read-only copy)
+    try { raw = fs.readFileSync(path.join(LEGACY_USERDATA, 'config.json'), 'utf-8'); imported = true; } catch {}
+  }
   try {
-    const raw  = fs.readFileSync(configPath, 'utf-8');
-    config = decryptSecrets(normalizeConfig(JSON.parse(raw)), safeStorage);
+    config = raw ? decryptSecrets(normalizeConfig(JSON.parse(raw)), safeStorage) : normalizeConfig(null);
   } catch {
     config = normalizeConfig(null);
   }
+  // Re-save at once so imported or older plaintext keys are stored encrypted
+  if (imported || (raw && hasPlaintextSecrets(JSON.parse(raw)))) saveConfig();
+}
+
+function hasPlaintextSecrets(disk) {
+  return SECRET_PATHS.some(([s, f]) => typeof disk?.[s]?.[f] === 'string' && disk[s][f] && !disk[s][f].startsWith(ENC_PREFIX));
 }
 
 function saveConfig() {
   if (!configPath) return;
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    // API keys are encrypted with Windows DPAPI (Electron safeStorage) when available
-    fs.writeFileSync(configPath, JSON.stringify(encryptSecrets(config, safeStorage), null, 2), 'utf-8');
+    // API keys are encrypted with Windows DPAPI (Electron safeStorage). There is
+    // no plaintext fallback: without encryption, keys stay in memory only.
+    const canEncrypt = safeStorage.isEncryptionAvailable();
+    secretsStorage = canEncrypt ? 'encrypted' : 'memory-only';
+    const onDisk = canEncrypt ? encryptSecrets(config, safeStorage) : stripSecrets(config);
+    fs.writeFileSync(configPath, JSON.stringify(onDisk, null, 2), 'utf-8');
   } catch (e) {
     console.error('Could not save config:', e.message);
   }
@@ -763,7 +786,7 @@ ipcMain.handle('check-for-updates', () => checkForUpdates(false));
 ipcMain.handle('get-app-version', () => app.getVersion());
 
 ipcMain.handle('get-config',  () => ({ ...config, __protected: protected_, __controllerProtected: protectedCtrl,
-  __defaultSystemPrompt: DEFAULT_CONFIG.systemPrompt }));
+  __defaultSystemPrompt: DEFAULT_CONFIG.systemPrompt, __secretsStorage: secretsStorage }));
 
 ipcMain.handle('save-config', (_, newConfig) => {
   // Merge instead of replace: fields the Controller does not send are kept

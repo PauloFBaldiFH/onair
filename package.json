@@ -28,8 +28,8 @@
     "electron-builder": "^26.8.1"
   },
   "build": {
-    "appId": "com.onair.app",
-    "productName": "onAIr",
+    "appId": "com.onair.tcc",
+    "productName": "onAIr TCC",
     "directories": {
       "output": "dist"
     },

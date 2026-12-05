@@ -11,13 +11,15 @@ const { startMock } = require('./mock-anthropic');
 (async () => {
   const mock = await startMock({ chunks: ['O SCOBY é um biofilme ', 'de celulose bacteriana.\n- Produzido por Komagataeibacter'], delayMs: 30 });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'onair-smoke-'));
-  const userData = path.join(home, 'onair'); // dev name from package.json
-  fs.mkdirSync(userData, { recursive: true });
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({
+  // Seed only the ORIGINAL app's folder: the fork must import it read-only into onAIr-TCC
+  const legacyDir = path.join(home, 'onAIr');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'config.json'), JSON.stringify({
     provider: 'anthropic',
     anthropic: { key: 'sk-ant-test', chatModel: 'claude-3-5-haiku-20241022' },
     presentationContext: 'Kombucha e SCOBY. '.repeat(200),
   }));
+  const legacyBefore = fs.readFileSync(path.join(legacyDir, 'config.json'), 'utf8');
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox'],
@@ -91,6 +93,12 @@ const { startMock } = require('./mock-anthropic');
         await ctrl.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'controller-claude.png') });
       }
     }
+
+    check('fork uses its own onAIr-TCC data folder', () => assert.equal(path.basename(actualUserData), 'onAIr-TCC'));
+    check('original app config left untouched', () => assert.equal(fs.readFileSync(path.join(legacyDir, 'config.json'), 'utf8'), legacyBefore));
+    const forkCfg = fs.readFileSync(path.join(actualUserData, 'config.json'), 'utf8');
+    const canEncrypt = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable());
+    check(`no plaintext API key on disk (encryption available: ${canEncrypt})`, () => assert(!forkCfg.includes('sk-ant-test')));
 
     // Files written to userData, not app dir
     check('hotkey log written to userData', () => assert(fs.existsSync(path.join(actualUserData, 'hotkey-log.txt'))));

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const C = require('../lib/config');
 
 const fakeCrypto = {
-  isAvailable: () => true,
+  isEncryptionAvailable: () => true,
   encryptString: (s) => Buffer.from([...s].reverse().join(''), 'utf8'),
   decryptString: (b) => [...b.toString('utf8')].reverse().join(''),
 };
@@ -67,6 +67,10 @@ test('secrets round-trip through encryption and plaintext stays readable', () =>
   assert.equal(dec.anthropic.key, 'sk-ant-secret');
   assert.equal(dec.openai.key, 'sk-o');
   assert.equal(C.decryptSecrets(cfg, fakeCrypto).anthropic.key, 'sk-ant-secret');
-  const noCrypto = { isAvailable: () => false };
-  assert.equal(C.encryptSecrets(cfg, noCrypto).anthropic.key, 'sk-ant-secret');
+  const noCrypto = { isEncryptionAvailable: () => false };
+  assert.throws(() => C.encryptSecrets(cfg, noCrypto), /unavailable/, 'never falls back to plaintext');
+  const stripped = C.stripSecrets(cfg);
+  assert.equal(stripped.anthropic.key, '');
+  assert.equal(stripped.openai.key, '');
+  assert.equal(cfg.anthropic.key, 'sk-ant-secret', 'strip does not mutate the in-memory config');
 });
